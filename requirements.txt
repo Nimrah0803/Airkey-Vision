@@ -4,3 +4,9 @@ mediapipe==0.10.21
 opencv-contrib-python==4.11.0.86
 pynput==1.8.1
 numpy==1.26.4
+
+
+# Streamlit web version
+streamlit>=1.37
+streamlit-webrtc
+av
