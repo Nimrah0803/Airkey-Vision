@@ -1,4 +1,5 @@
 import argparse
+import math  # NEW
 import sys
 from contextlib import ExitStack
 
@@ -20,13 +21,14 @@ def main(camera_index=0):
                 print(f"Cannot open camera {camera_index}. Check access and camera index.", file=sys.stderr)
                 return 1
 
-            from pynput.keyboard import Controller
+            from pynput.keyboard import Controller, Key  # CHANGED
 
             keyboard = Controller()
             hand_tracker = HandTracker()
             resources.callback(hand_tracker.close)
             resources.callback(cv2.destroyAllWindows)
             gesture = Gesture()
+            locked_key = None  # NEW
 
             while True:
                 ok, frame = cap.read()
@@ -36,17 +38,34 @@ def main(camera_index=0):
 
                 frame = cv2.flip(frame, 1)
                 height, width = frame.shape[:2]
+
                 results = hand_tracker.process(frame)
                 hovered = None
                 hand = None
+
                 if results.multi_hand_landmarks:
                     hand = results.multi_hand_landmarks[0]
-                    thumb, index = hand.landmark[4], hand.landmark[8]
-                    thumb_xy = (int(thumb.x * width), int(thumb.y * height))
-                    index_xy = (int(index.x * width), int(index.y * height))
-                    hovered = get_hovered_key(*index_xy, keyboard_positions(frame.shape))
-                    if gesture.detect_click(thumb_xy, index_xy) and hovered:
-                        keyboard.tap(" " if hovered == "SPACE" else hovered.lower())
+
+                    def point(i):
+                        lm = hand.landmark[i]
+                        return (int(lm.x * width), int(lm.y * height))
+
+                    thumb, index = point(4), point(8)
+                    ratio = math.dist(thumb, index) / max(math.dist(point(0), point(9)), 1)
+
+                    # Highlight always follows your finger
+                    hovered = get_hovered_key(*index, keyboard_positions(frame.shape))
+
+                    # Typing uses the key from just before the pinch
+                    if ratio > 0.42:
+                        locked_key = hovered
+
+                    if gesture.detect_click(ratio) and locked_key:
+                        special_keys = {"SPACE": " ", "BACK": Key.backspace}
+                        keyboard.tap(special_keys.get(locked_key, locked_key.lower()))
+                else:
+                    locked_key = None
+                    gesture.pinched = False
 
                 frame[:] = BG_COLOR
                 draw_keyboard(frame, hovered)
